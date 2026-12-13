@@ -19,7 +19,7 @@
 | **相手の名前を伏せる** | ファイル名から読んだ相手の名前を「相手」と表示（既定でオン。CLI は `--show-opp-name` で表示）。AI に送る内容には常に入れない |
 | **複数ファイル** | ライブ記録を複数渡すと連戦として解析。同じ名前の `.mp4` が隣にあれば自動で動画として使用。試合ごとに分かれた動画は HP の減り方から自動で割り当て |
 | **フォルダにまとめる** | 使った動画・ライブ記録・`.rep` を 1 つのフォルダにコピーし、レポートもそこに作成（`--collect`） |
-| **Discordに共有** | レポートの後にボタンで、投稿文（2000 文字以内・クリップボードにも入る）・HP グラフの画像・大ダメージの場面のクリップ（MP4、最大 3 本・各 10MB 未満、ffmpeg が必要）・`.rep` を「レポート名_共有」フォルダに作る。自動では送らない（`share.py`） |
+| **Discordに共有** | レポートの後にボタンで、投稿文（2000 文字以内・クリップボードにも入る）・HP グラフの画像・大ダメージの場面のクリップ（MP4、最大 3 本・各 10MB 未満、配布 zip に同梱の ffmpeg で切り出す）・`.rep` を「レポート名_共有」フォルダに作る。自動では送らない（`share.py`） |
 | **改善課題と練習メニュー** | 被弾から課題を最大 3 つ抽出し、根拠・原因（確認済み／推定／特定できない）・改善案・練習手順・確認方法・次の対戦で意識することを表示（`coaching.py`） |
 | **前回の課題の振り返り** | 前回の課題の指標を今回と比べ、改善・横ばい・悪化・判定不能を表示（プレイヤー名を入れた時） |
 | **総評** | 一番ダメージを取られた技とその時の状況、負けている自分の技、誤ガード、通っている技をレポートの先頭に数行で表示 |
@@ -193,7 +193,7 @@ opencv-python
 numpy
 Pillow
 ```
-共有用のクリップを作るには ffmpeg（PATH か、exe と同じフォルダ）も必要です。
+共有用のクリップを作るには ffmpeg（PATH か、exe と同じフォルダかその中の `ffmpeg` フォルダ）も必要です。`make_release.ps1` は gyan.dev の essentials ビルドを一度だけ `ffmpeg_bundle/` にダウンロードし（公開 SHA256 で照合）、zip の `ffmpeg/` フォルダに GPL のライセンス文・ソースの入手先と一緒に入れます（`-NoFfmpeg` で入れない）。
 
 ### exe のビルド
 ```powershell
@@ -228,7 +228,7 @@ python analyzer.py --help    # CLI ヘルプ
 
 [MIT License](LICENSE)
 
-同梱している Chart.js（`chart.umd.min.js`）は MIT License、exe に含まれる OpenCV は Apache License 2.0、NumPy は BSD 3-Clause License です。
+同梱している Chart.js（`chart.umd.min.js`）は MIT License、exe に含まれる OpenCV は Apache License 2.0、NumPy は BSD 3-Clause License、Pillow は MIT-CMU License です。配布 zip の `ffmpeg/ffmpeg.exe` は別のソフトウェアで、GPL v3 です（ライセンス文とソースの入手先を同じフォルダに同梱）。
 
 ---
 

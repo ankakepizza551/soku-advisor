@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 Gemini_Generated_Image_*.png
 release/
+ffmpeg_bundle/

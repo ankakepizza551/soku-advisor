@@ -16,6 +16,7 @@ HTML レポートとして出力するツールです。
 
   SokuAdvisor.exe  … 本体（これを起動します）
   readme.txt       … この説明書
+  ffmpeg\          … 共有用のクリップを切り出す ffmpeg（別ソフト、GPL）
 
 
 ================================================================================
@@ -145,9 +146,9 @@ HTML レポートとして出力するツールです。
         フォルダのファイルをドラッグして一緒に送ってください。
         どこにも自動では送りません。
 
-        クリップを作るには ffmpeg が必要です。ffmpeg.exe を SokuAdvisor.exe と
-        同じフォルダ（またはその中の ffmpeg フォルダ）に置くか、PATH に入れて
-        ください。見つからない時は、投稿文と HP グラフだけを作ります。
+        クリップは同梱の ffmpeg フォルダの ffmpeg.exe で作ります。
+        exe と ffmpeg フォルダは同じ場所に置いたままにしてください。
+        ffmpeg が見つからない時は、投稿文と HP グラフだけを作ります。
 
 
 ================================================================================
@@ -389,8 +390,14 @@ HTML レポートとして出力するツールです。
     Python        … Python Software Foundation License
     OpenCV        … Apache License 2.0
     NumPy         … BSD 3-Clause License
+    Pillow        … MIT-CMU License（HP グラフの画像を描く）
     Chart.js      … MIT License（生成したレポートにも埋め込まれます）
     PyInstaller   … 実行ファイル化に使用（GPL、配布物への例外条項付き）
+
+  ffmpeg フォルダの ffmpeg.exe は exe とは別のソフトウェアで、
+  GNU General Public License version 3 で配布されています。
+  バージョン・ソースコードの入手先は ffmpeg\ffmpeg_notice.txt、
+  ライセンス全文は ffmpeg\LICENSE.txt にあります。
 
 
 ================================================================================
