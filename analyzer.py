@@ -3366,6 +3366,7 @@ def analyze(
     use_history: bool = False,
     hide_opp_name: bool = True,
     collect: bool = False,
+    share: Optional[dict] = None,
 ) -> Path:
     """レポートを作り、その場所を返す。video_path / live_path は1つでも、複数（リスト）でもよい。
 
@@ -3837,7 +3838,54 @@ def analyze(
     )
     out_path.write_text(html, encoding="utf-8")
     print(f"  レポート出力: {out_path}")
+    if share is not None:
+        share["data"] = _share_data(
+            viewpoint, self_name, opp_name, self_char, opp_char, matches, rounds, damage_events,
+            all_hp, overview, coaching, videos, rep_path,
+        )
     return out_path
+
+
+def _share_data(
+    viewpoint: int, self_name: str, opp_name: str, self_char, opp_char,
+    matches: list[MatchData], rounds: list[RoundData], damage_events: list[DamageEvent],
+    all_hp: list, overview: list[str], coaching: Optional["coach.Coaching"],
+    videos: list[Path], rep_path: Optional[Path],
+):
+    """共有用ファイル（share.py）に渡すデータ。名前はレポートと同じ（相手を伏せる設定なら伏せたもの）"""
+    import share as sh
+    self_side = "p1" if viewpoint == 1 else "p2"
+    won = lambda p1_won: _self_won_from_p1_result(p1_won, viewpoint)
+    if len(matches) > 1:
+        w = sum(1 for m in matches if won(m.p1_won) is True)
+        l = sum(1 for m in matches if won(m.p1_won) is False)
+        result = f"{len(matches)}試合 {w}勝{l}敗"
+        groups = [(m.damage_events, m.video_index, m.match_num) for m in matches]
+    else:
+        w = sum(1 for r in rounds if won(r.p1_won) is True)
+        l = sum(1 for r in rounds if won(r.p1_won) is False)
+        result = f"ラウンド {w}勝{l}敗"
+        groups = [(damage_events, 0, None)]
+    clips = []
+    for events, video_index, match_num in groups:
+        if video_index is None:
+            # 試合ごとに動画を割り当てていない（1本の動画が全体を写している）時は、その1本
+            if len(videos) != 1:
+                continue
+            video_index = 0
+        for e in events:
+            if e.target == self_side and e.video_sec is not None:
+                clips.append(sh.ClipEvent(e.time_sec, e.video_sec, video_index, e.damage_pct,
+                                          e.opp_move, match_num))
+    return sh.ShareData(
+        self_name=self_name, opp_name=opp_name,
+        self_char=char_display_name(self_char), opp_char=char_display_name(opp_char),
+        viewpoint=viewpoint, result=result, overview=list(overview),
+        issues=list(coaching.issues) if coaching else [],
+        goals=list(coaching.goals) if coaching else [],
+        hp=list(all_hp), match_starts=[m.start_sec for m in matches[1:]],
+        clips=clips, videos=list(videos), rep_path=rep_path,
+    )
 
 
 def _coaching_for(

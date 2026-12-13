@@ -4,7 +4,8 @@ soku_advisor_app.py — Soku Advisor GUI アプリケーション
 天則プロセスへの接続・ライブ入力記録・HTML レポート生成を
 ひとつのウィンドウで操作できます。
 
-依存: tkinter (標準), ctypes (標準), cv2 (opencv-python), numpy
+依存: tkinter (標準), ctypes (標準), cv2 (opencv-python), numpy, Pillow（共有用の HP グラフ）
+共有用のクリップには ffmpeg（PATH か、アプリと同じフォルダ）を使う
 """
 
 import ctypes
@@ -472,6 +473,12 @@ class SokuAdvisorApp(tk.Tk):
                                       command=self._generate_report)
         self._report_btn.pack(fill="x", ipady=4)
 
+        # 最後に作ったレポートの共有用データ（レポートを作るまでは押せない）
+        self._last_share = None
+        self._share_btn = ttk.Button(frame, text="Discordに共有（投稿文・画像・クリップを作る）",
+                                     command=self._make_share, state="disabled")
+        self._share_btn.pack(fill="x", ipady=2, pady=(8, 0))
+
     def _build_log_section(self, root):
         frame = self._card(root, "ログ")
 
@@ -808,6 +815,9 @@ class SokuAdvisorApp(tk.Tk):
         _use_ai = self._use_ai_var.get()
         _hide_opp = self._hide_opp_var.get()
         _collect = self._collect_var.get()
+        self._last_share = None
+        self._share_btn.config(state="disabled")
+        share_box: dict = {}
 
         def run():
             try:
@@ -824,8 +834,9 @@ class SokuAdvisorApp(tk.Tk):
                     use_history=_use_hist,
                     hide_opp_name=_hide_opp,
                     collect=_collect,
+                    share=share_box,
                 )
-                self._post(self._on_report_done, done)
+                self._post(self._on_report_done, done, share_box.get("data"))
             except AnalyzeError as e:
                 self._post(self._on_report_error, str(e))
             except Exception as e:
@@ -837,13 +848,65 @@ class SokuAdvisorApp(tk.Tk):
 
         threading.Thread(target=run, daemon=True).start()
 
-    def _on_report_done(self, out: Path):
+    def _on_report_done(self, out: Path, share_data=None):
         self._progress.stop()
         self._report_btn.config(state="normal")
+        if share_data is not None:
+            self._last_share = (share_data, out)
+            self._share_btn.config(state="normal")
         self._log_msg(f"レポート完成 → {out}")
         self._update_history_label()
         if messagebox.askyesno("完成", f"レポートを開きますか？\n{out}"):
             webbrowser.open(out.as_uri())
+
+    # ── 共有 ─────────────────────────────────────
+
+    def _make_share(self):
+        if not self._last_share:
+            return
+        data, out = self._last_share
+        self._share_btn.config(state="disabled")
+        self._progress.start(12)
+        self._log_msg("共有用のファイルを作成中...")
+
+        def run():
+            try:
+                from share import make_share
+                result = make_share(data, out, log=lambda m: self._post(self._log_msg, m))
+                self._post(self._on_share_done, result)
+            except Exception:
+                import traceback
+                self._post(self._on_share_error, traceback.format_exc())
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_share_done(self, result):
+        self._progress.stop()
+        self._share_btn.config(state="normal")
+        # 投稿文はクリップボードへ。Discord の入力欄で Ctrl+V すれば貼れる
+        self.clipboard_clear()
+        self.clipboard_append(result.text)
+        self._log_msg(f"共有用のファイルを作りました → {result.folder}")
+        for note in result.notes:
+            self._log_msg(f"  {note}")
+        try:
+            os.startfile(result.folder)
+        except OSError:
+            pass
+        names = "\n".join(f"・{f.name}" for f in result.files) or "（画像・動画はありません）"
+        extra = ("\n\n" + "\n".join(result.notes)) if result.notes else ""
+        messagebox.showinfo(
+            "共有の準備ができました",
+            "投稿文をコピーしました。Discord の入力欄に Ctrl+V で貼り、\n"
+            f"開いたフォルダのファイルをドラッグして一緒に送ってください。\n\n{names}{extra}",
+        )
+
+    def _on_share_error(self, msg: str):
+        self._progress.stop()
+        self._share_btn.config(state="normal")
+        short = msg[-400:]
+        self._log_msg(f"共有用のファイルを作れませんでした:\n{short}")
+        messagebox.showerror("エラー", f"共有用のファイルを作れませんでした。\n\n{short[:300]}")
 
     def _on_report_error(self, msg: str):
         self._progress.stop()

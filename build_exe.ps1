@@ -39,6 +39,7 @@ if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
     --add-data "char_advisor.py;." `
     --add-data "ai_advisor.py;." `
     --add-data "coaching.py;." `
+    --add-data "share.py;." `
     --add-data "char_data.json;." `
     --add-data "card_data.json;." `
     --add-data "chart.umd.min.js;." `
@@ -49,6 +50,8 @@ if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
     --hidden-import numpy `
     --hidden-import tkinter `
     --hidden-import player_history `
+    --hidden-import share `
+    --hidden-import PIL `
     soku_advisor_app.py
 
 if ($LASTEXITCODE -eq 0) {
