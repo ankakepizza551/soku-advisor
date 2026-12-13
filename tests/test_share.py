@@ -104,5 +104,36 @@ class ClipTests(unittest.TestCase):
             self.assertLessEqual(out.stat().st_size, sh.CLIP_MAX_BYTES)
 
 
+class TestShareDataFromAnalyzer(unittest.TestCase):
+    """analyzer._share_data が、どの解析の仕方でもクリップにできる被弾を拾うか"""
+
+    def share_data(self, events, to_video):
+        import analyzer as an
+        rounds = [an.RoundData(1, 0.0, 50.0, p1_won=False)]
+        return an._share_data(
+            1, "自分", "相手", "aya", "yukari", [], rounds, events, [], [], None,
+            [Path("v.mp4")], None, to_video,
+        )
+
+    def event(self, t, target="p1", video_sec=None):
+        import analyzer as an
+        return an.DamageEvent(time_sec=t, hp_before=1.0, hp_after=0.8, damage_pct=0.2,
+                              prev_inputs=[], target=target, video_sec=video_sec)
+
+    def test_video_only_uses_record_time_as_video_time(self):
+        # 動画だけの解析では被弾に video_sec が入らず、記録の時刻がそのまま再生位置
+        d = self.share_data([self.event(12.0), self.event(30.0, target="p2")], lambda s: s)
+        self.assertEqual([(c.video_sec, c.video_index) for c in d.clips], [(12.0, 0)])
+
+    def test_synced_live_record_keeps_its_video_sec(self):
+        d = self.share_data([self.event(12.0, video_sec=20.5)], lambda s: s + 100)
+        self.assertEqual([c.video_sec for c in d.clips], [20.5])
+
+    def test_no_clips_without_a_video_position(self):
+        # ライブ記録だけ（動画に合わせられない）の時は作らない
+        d = self.share_data([self.event(12.0)], None)
+        self.assertEqual(d.clips, [])
+
+
 if __name__ == "__main__":
     unittest.main()

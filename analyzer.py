@@ -3841,7 +3841,7 @@ def analyze(
     if share is not None:
         share["data"] = _share_data(
             viewpoint, self_name, opp_name, self_char, opp_char, matches, rounds, damage_events,
-            all_hp, overview, coaching, videos, rep_path,
+            all_hp, overview, coaching, videos, rep_path, to_video,
         )
     return out_path
 
@@ -3850,9 +3850,12 @@ def _share_data(
     viewpoint: int, self_name: str, opp_name: str, self_char, opp_char,
     matches: list[MatchData], rounds: list[RoundData], damage_events: list[DamageEvent],
     all_hp: list, overview: list[str], coaching: Optional["coach.Coaching"],
-    videos: list[Path], rep_path: Optional[Path],
+    videos: list[Path], rep_path: Optional[Path], to_video: Optional[ToVideo] = None,
 ):
-    """共有用ファイル（share.py）に渡すデータ。名前はレポートと同じ（相手を伏せる設定なら伏せたもの）"""
+    """共有用ファイル（share.py）に渡すデータ。名前はレポートと同じ（相手を伏せる設定なら伏せたもの）
+
+    to_video: 試合が1つの時の、記録の時刻 → 動画の再生位置。動画だけの解析では被弾に video_sec が
+    入らない（記録の時刻がそのまま再生位置）ので、これで再生位置を出す"""
     import share as sh
     self_side = "p1" if viewpoint == 1 else "p2"
     won = lambda p1_won: _self_won_from_p1_result(p1_won, viewpoint)
@@ -3874,8 +3877,13 @@ def _share_data(
                 continue
             video_index = 0
         for e in events:
-            if e.target == self_side and e.video_sec is not None:
-                clips.append(sh.ClipEvent(e.time_sec, e.video_sec, video_index, e.damage_pct,
+            if e.target != self_side:
+                continue
+            video_sec = e.video_sec
+            if video_sec is None and match_num is None and to_video is not None:
+                video_sec = to_video(e.time_sec)
+            if video_sec is not None:
+                clips.append(sh.ClipEvent(e.time_sec, video_sec, video_index, e.damage_pct,
                                           e.opp_move, match_num))
     return sh.ShareData(
         self_name=self_name, opp_name=opp_name,
