@@ -103,6 +103,55 @@ class ClipTests(unittest.TestCase):
             self.assertIn("h264", probe)
             self.assertLessEqual(out.stat().st_size, sh.CLIP_MAX_BYTES)
 
+    def test_full_video_is_30fps_and_under_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d) / "src.mp4", Path(d) / "full.mp4"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x480:rate=60",
+                            "-t", "20", "-pix_fmt", "yuv420p", str(src)], check=True)
+            self.assertIsNone(sh.make_full_video(shutil.which("ffmpeg"), src, sh.MatchRange(0, 5.0, 15.0), out))
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=r_frame_rate:format=duration", "-of", "csv=p=0", str(out)],
+                                   capture_output=True, text=True).stdout
+            self.assertIn("30/1", probe)
+            self.assertLessEqual(out.stat().st_size, sh.CLIP_MAX_BYTES)
+            # 2 パスの記録ファイルは残さない
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["full.mp4", "src.mp4"])
+
+
+class FullVideoTests(unittest.TestCase):
+    def test_bitrate_fits_target(self):
+        kbps = sh.full_video_kbps(120.0)
+        self.assertLessEqual((kbps + sh.FULL_AUDIO_KBPS) * 1000 * 120 / 8, sh.FULL_TARGET_BYTES)
+
+    def test_too_long_match_is_not_made(self):
+        # ffmpeg を呼ぶ前に断る
+        err = sh.make_full_video("ffmpeg-not-called", Path("v.mp4"), sh.MatchRange(0, 0.0, 600.0), Path("o.mp4"))
+        self.assertIn("長い", err)
+
+    def test_match_ranges(self):
+        import analyzer as an
+        rounds = [an.RoundData(1, 10.0, 50.0), an.RoundData(2, 55.0, 90.0)]
+        # 1試合・動画だけ: ラウンドの範囲
+        self.assertEqual(an._match_ranges([], rounds, [Path("v.mp4")], lambda s: s),
+                         [sh.MatchRange(0, 10.0, 90.0)])
+        # 連戦: 試合ごとに割り当てた動画と、1本の動画に全部映っている時
+        m1 = SimpleNamespace(start_sec=0.0, end_sec=100.0, match_num=1, video_index=0, to_video=lambda s: s + 5)
+        m2 = SimpleNamespace(start_sec=100.0, end_sec=200.0, match_num=2, video_index=1, to_video=lambda s: s - 95)
+        self.assertEqual(an._match_ranges([m1, m2], rounds, [Path("a"), Path("b")], None),
+                         [sh.MatchRange(0, 5.0, 105.0, 1), sh.MatchRange(1, 5.0, 105.0, 2)])
+        m1.video_index = m2.video_index = m1.to_video = m2.to_video = None
+        self.assertEqual(an._match_ranges([m1, m2], rounds, [Path("a")], lambda s: s + 1),
+                         [sh.MatchRange(0, 1.0, 101.0, 1), sh.MatchRange(0, 101.0, 201.0, 2)])
+        # 動画が無い・位置が分からない試合は入れない
+        self.assertEqual(an._match_ranges([m1, m2], rounds, [Path("a"), Path("b")], None), [])
+        self.assertEqual(an._match_ranges([], rounds, [], None), [])
+
+    def test_share_without_ranges_notes_why(self):
+        with tempfile.TemporaryDirectory() as d:
+            report = Path(d) / "r.html"
+            r = sh.make_share(data(videos=[Path(d) / "v.mp4"]), report, log=lambda m: None, full_video=True)
+            self.assertTrue(any("試合全体" in n for n in r.notes))
+
 
 class TestShareDataFromAnalyzer(unittest.TestCase):
     """analyzer._share_data が、どの解析の仕方でもクリップにできる被弾を拾うか"""

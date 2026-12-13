@@ -478,6 +478,11 @@ class SokuAdvisorApp(tk.Tk):
         self._share_btn = ttk.Button(frame, text="Discordに共有（投稿文・画像・クリップを作る）",
                                      command=self._make_share, state="disabled")
         self._share_btn.pack(fill="x", ipady=2, pady=(8, 0))
+        self._full_video_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            frame, text="試合全体の動画も作る（1試合1本・30fps・10MB以内）",
+            variable=self._full_video_var,
+        ).pack(anchor="w", pady=(4, 0))
 
     def _build_log_section(self, root):
         frame = self._card(root, "ログ")
@@ -865,6 +870,7 @@ class SokuAdvisorApp(tk.Tk):
         if not self._last_share:
             return
         data, out = self._last_share
+        full_video = self._full_video_var.get()
         self._share_btn.config(state="disabled")
         self._progress.start(12)
         self._log_msg("共有用のファイルを作成中...")
@@ -872,7 +878,8 @@ class SokuAdvisorApp(tk.Tk):
         def run():
             try:
                 from share import make_share
-                result = make_share(data, out, log=lambda m: self._post(self._log_msg, m))
+                result = make_share(data, out, log=lambda m: self._post(self._log_msg, m),
+                                    full_video=full_video)
                 self._post(self._on_share_done, result)
             except Exception:
                 import traceback

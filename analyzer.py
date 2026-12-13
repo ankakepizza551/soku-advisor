@@ -3886,6 +3886,7 @@ def _share_data(
                 clips.append(sh.ClipEvent(e.time_sec, video_sec, video_index, e.damage_pct,
                                           e.opp_move, match_num))
     return sh.ShareData(
+        match_ranges=_match_ranges(matches, rounds, videos, to_video),
         self_name=self_name, opp_name=opp_name,
         self_char=char_display_name(self_char), opp_char=char_display_name(opp_char),
         viewpoint=viewpoint, result=result, overview=list(overview),
@@ -3894,6 +3895,44 @@ def _share_data(
         hp=list(all_hp), match_starts=[m.start_sec for m in matches[1:]],
         clips=clips, videos=list(videos), rep_path=rep_path,
     )
+
+
+def _video_duration(path: Path) -> Optional[float]:
+    cap = cv2.VideoCapture(str(path))
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 0
+        frames = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+        return frames / fps if fps > 0 and frames > 0 else None
+    finally:
+        cap.release()
+
+
+def _match_ranges(matches: list[MatchData], rounds: list[RoundData], videos: list[Path],
+                  to_video: Optional[ToVideo]) -> list:
+    """試合全体の動画にする範囲（動画の再生位置）。分からない試合は入れない"""
+    import share as sh
+    out = []
+    if len(matches) > 1:
+        for m in matches:
+            if m.video_index is not None and m.to_video:
+                conv, vi = m.to_video, m.video_index
+            elif len(videos) == 1 and to_video:
+                conv, vi = to_video, 0
+            else:
+                continue
+            s, e = conv(m.start_sec), conv(m.end_sec)
+            if s is not None and e is not None and e > s:
+                out.append(sh.MatchRange(vi, s, e, m.match_num))
+        return out
+    if not videos:
+        return out
+    # 1試合: 最初のラウンドの始まりから最後のラウンドの終わりまで。分からなければ動画全体
+    if to_video and rounds:
+        s, e = to_video(rounds[0].start_sec), to_video(rounds[-1].end_sec)
+        if s is not None and e is not None and e > s:
+            return [sh.MatchRange(0, s, e)]
+    duration = _video_duration(videos[0])
+    return [sh.MatchRange(0, 0.0, duration)] if duration else out
 
 
 def _coaching_for(

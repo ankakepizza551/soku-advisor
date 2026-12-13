@@ -4,6 +4,8 @@
   投稿文.txt       … Discord の 1 メッセージ（2000 文字）に収まる要約。アプリはクリップボードにも入れる
   HPグラフ.png     … 自分と相手の HP の推移。クリップにした被弾の位置に番号
   被弾N_….mp4     … 自分が受けた大きなダメージの場面（動画がある時、ffmpeg がある時だけ）
+  試合全体.mp4     … 試合をまるごと（選んだ時だけ。連戦なら 試合N_全体.mp4 を試合ごとに）。
+                     30fps に落とし、10MB に収まるよう 2 パスで圧縮する
   .rep            … 解析に使ったリプレイ（指定していれば）。リプレイ保管 Bot にそのまま貼れる
 
 ネットワークには何も送らない。貼るかどうかは本人が決める。
@@ -25,6 +27,11 @@ CLIP_COUNT = 3              # クリップにする被弾の数
 CLIP_BEFORE = 3.0           # 被弾の何秒前から切るか
 CLIP_LENGTH = 8.0           # クリップの長さ（秒）。始動の前からコンボの終わりまで入るくらい
 CLIP_MAX_BYTES = 9_500_000  # Discord の無料の上限 10MB に余裕を持たせる
+FULL_FPS = 30               # 試合全体の動画のフレームレート。60fps より 1 コマあたりの画質に余裕がある
+FULL_PAD = 2.0              # 試合の前後に足す秒数
+FULL_AUDIO_KBPS = 64
+FULL_TARGET_BYTES = 9_300_000   # 2 パスの狙い。少し超えることがあるので CLIP_MAX_BYTES より下に置く
+FULL_MIN_VIDEO_KBPS = 200   # これを下回るほど長い時は、見られる画質にならないので作らない（約5分）
 RESET_JUMP = 0.3            # HP がこれ以上一気に増えたらラウンドの切り替わりとみなす（グラフの線を切る）
 
 
@@ -37,6 +44,15 @@ class ClipEvent:
     damage: float               # 0〜1
     move: str = ""              # 相手の始動技（分かった時だけ）
     match: Optional[int] = None
+
+
+@dataclass
+class MatchRange:
+    """試合全体の動画にする範囲（動画の再生位置）"""
+    video_index: int
+    start: float
+    end: float
+    match: Optional[int] = None     # 連戦の何試合目か。1試合だけの時は None
 
 
 @dataclass
@@ -55,6 +71,7 @@ class ShareData:
     clips: list[ClipEvent] = field(default_factory=list)
     videos: list[Path] = field(default_factory=list)
     rep_path: Optional[Path] = None
+    match_ranges: list[MatchRange] = field(default_factory=list)
 
 
 @dataclass
@@ -256,11 +273,58 @@ def make_clip(ffmpeg: str, video: Path, video_sec: float, out: Path) -> Optional
     return "10MB に収まりませんでした"
 
 
+def full_video_kbps(duration: float) -> int:
+    """FULL_TARGET_BYTES に収まる映像のビットレート（kbps）"""
+    return int(FULL_TARGET_BYTES * 8 / max(duration, 1.0) / 1000) - FULL_AUDIO_KBPS
+
+
+def _run_full(ffmpeg: str, video: Path, start: float, duration: float, out: Path, kbps: int) -> bool:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    log = out.with_name(out.stem + "_pass")
+    common = [
+        "-ss", f"{start:.2f}", "-i", str(video), "-t", f"{duration:.2f}",
+        "-vf", "scale='min(1280,iw)':-2", "-r", str(FULL_FPS),
+        "-c:v", "libx264", "-preset", "medium", "-b:v", f"{kbps}k", "-pix_fmt", "yuv420p",
+        "-passlogfile", str(log),
+    ]
+    try:
+        r1 = subprocess.run([ffmpeg, "-y", "-loglevel", "error", *common, "-pass", "1", "-an", "-f", "null", "-"],
+                            capture_output=True, creationflags=flags)
+        if r1.returncode != 0:
+            return False
+        r2 = subprocess.run([ffmpeg, "-y", "-loglevel", "error", *common, "-pass", "2",
+                             "-c:a", "aac", "-b:a", f"{FULL_AUDIO_KBPS}k", "-movflags", "+faststart", str(out)],
+                            capture_output=True, creationflags=flags)
+        return r2.returncode == 0 and out.exists() and out.stat().st_size > 0
+    finally:
+        for f in out.parent.glob(log.name + "*"):
+            f.unlink(missing_ok=True)
+
+
+def make_full_video(ffmpeg: str, video: Path, r: MatchRange, out: Path) -> Optional[str]:
+    """試合全体の動画を作る。できなければ理由を返す"""
+    start = max(0.0, r.start - FULL_PAD)
+    duration = r.end + FULL_PAD - start
+    kbps = full_video_kbps(duration)
+    if kbps < FULL_MIN_VIDEO_KBPS:
+        return f"試合が長いため（{_clock(duration)}）、10MB に収まる画質では見られないので作っていません"
+    for _ in range(2):
+        if not _run_full(ffmpeg, video, start, duration, out, kbps):
+            return "ffmpeg で作れませんでした"
+        if out.stat().st_size <= CLIP_MAX_BYTES:
+            return None
+        kbps = int(kbps * 0.9)
+    out.unlink(missing_ok=True)
+    return "10MB に収まりませんでした"
+
+
 # ────────────────────────────────────────────
 # まとめて作る
 # ────────────────────────────────────────────
 
-def make_share(d: ShareData, report_path: Path, log: Callable[[str], None] = print) -> ShareResult:
+def make_share(d: ShareData, report_path: Path, log: Callable[[str], None] = print,
+               full_video: bool = False) -> ShareResult:
+    """full_video なら試合全体の動画も作る（1試合 10〜20 秒ほど）"""
     folder = report_path.parent / (report_path.stem + SHARE_SUFFIX)
     folder.mkdir(parents=True, exist_ok=True)
     files: list[Path] = []
@@ -294,6 +358,9 @@ def make_share(d: ShareData, report_path: Path, log: Callable[[str], None] = pri
                 made.append(c)
             tmp.unlink(missing_ok=True)
 
+    if full_video:
+        files += _make_full_videos(d, folder, log, notes)
+
     graph = folder / "HPグラフ.png"
     if draw_hp_graph(d, made, graph):
         files.insert(0, graph)
@@ -309,3 +376,31 @@ def make_share(d: ShareData, report_path: Path, log: Callable[[str], None] = pri
     text = post_text(d, made)
     (folder / "投稿文.txt").write_text(text, encoding="utf-8")
     return ShareResult(folder, text, files, notes)
+
+
+def _make_full_videos(d: ShareData, folder: Path, log: Callable[[str], None], notes: list[str]) -> list[Path]:
+    ranges = [r for r in d.match_ranges if r.video_index < len(d.videos)]
+    if not ranges:
+        if d.videos:
+            notes.append("試合の範囲が動画のどこか分からないため、試合全体の動画は作っていません")
+        return []
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        notes.append("ffmpeg が見つからないため、試合全体の動画は作っていません")
+        return []
+    for old in folder.glob("試合*.mp4"):
+        old.unlink(missing_ok=True)
+    made: list[Path] = []
+    tmp = folder / "_作成中_試合.mp4"
+    for n, r in enumerate(ranges, 1):
+        log(f"  [共有] 試合全体の動画 {n}/{len(ranges)} を作成中…（少し時間がかかります）")
+        name = "試合全体.mp4" if r.match is None else f"試合{r.match}_全体.mp4"
+        err = make_full_video(ffmpeg, d.videos[r.video_index], r, tmp)
+        if err:
+            notes.append(f"{name}: {err}")
+            continue
+        out = folder / name
+        tmp.replace(out)
+        made.append(out)
+    tmp.unlink(missing_ok=True)
+    return made
