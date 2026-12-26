@@ -14,6 +14,7 @@ from replay import game, process_audio
 from replay import recorder as rec_mod
 from replay.reports import Recorded, detect_side, plan_reports
 from replay.session import GameContext, RecordSession
+from theme import listbox_style
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -36,9 +37,8 @@ _NUMBERS = [
 class ReplayTab:
     """app は SokuAdvisorApp。カードなどの部品とログを借りる。"""
 
-    def __init__(self, app, parent, can_start: Callable[[], str | None], listbox_style: dict):
+    def __init__(self, app, parent, can_start: Callable[[], str | None]):
         self.app = app
-        self._listbox_style = listbox_style
         self._can_start = can_start      # 録画を始められない理由（始めてよければ None）
         self._cfg = cfg_mod.load()
         self._rep_files: list[str] = []
@@ -56,6 +56,7 @@ class ReplayTab:
         self._on_idle: Callable[[], None] | None = None
         self._last_output: str | None = None
         self._trim_win = None
+        self._concat_win = None
 
         if not app._player_name_var.get():
             app._player_name_var.set(self._cfg["player_name"])
@@ -93,7 +94,7 @@ class ReplayTab:
         wrap.pack(fill="x")
         self._listbox = tk.Listbox(
             wrap, height=6, selectmode="extended", activestyle="none", exportselection=False,
-            **self._listbox_style)
+            **listbox_style(app))
         sb = ttk.Scrollbar(wrap, orient="vertical", command=self._listbox.yview)
         self._listbox.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -156,7 +157,7 @@ class ReplayTab:
 
         done = app._card(parent, "できたレポート")
         self._report_list = tk.Listbox(done, height=3, activestyle="none", exportselection=False,
-                                       **self._listbox_style)
+                                       **listbox_style(app))
         self._report_list.pack(fill="x")
         self._report_list.bind("<MouseWheel>", lambda e: self._on_list_wheel(e, self._report_list))
         self._report_list.bind("<Double-Button-1>", lambda e: self._open_report())
@@ -564,4 +565,7 @@ class ReplayTab:
 
     def _open_concat(self) -> None:
         from replay.concat_window import ConcatWindow
-        ConcatWindow(self.app)
+        if self._concat_win is not None and self._concat_win.winfo_exists():
+            self._concat_win.lift()
+            return
+        self._concat_win = ConcatWindow(self.app)

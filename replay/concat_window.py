@@ -7,9 +7,9 @@ import tempfile
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox, ttk
 
-import customtkinter as ctk
+from theme import BG, listbox_style
 
 from .recorder import encoder_args, find_ffmpeg, get_best_encoder
 
@@ -88,119 +88,91 @@ def reencode_cmd(ffmpeg: str, files: list[str], infos: list[dict], out: str) -> 
     return cmd
 
 
-class ConcatWindow(ctk.CTkToplevel):
-    def __init__(self, parent, initial_files: list[str] | None = None):
-        super().__init__(parent)
+class ConcatWindow(tk.Toplevel):
+    """app は SokuAdvisorApp（カードの部品と、別スレッドから画面を更新する口を借りる）"""
+
+    def __init__(self, app):
+        super().__init__(app, bg=BG)
+        self._app = app
         self.title("動画を結合")
-        self.geometry("560x520")
         self.resizable(False, False)
+        self._files: list[str] = []
+        self._build_ui()
         self.lift()
         self.focus_force()
 
-        self._files: list[str] = list(initial_files or [])
-        self._build_ui()
-        for f in self._files:
-            self._listbox.insert(tk.END, Path(f).name)
-        if self._files:
-            self._out_var.set(str(Path(self._files[0]).parent / "combined.mp4"))
-
     def _build_ui(self) -> None:
-        ctk.CTkLabel(self, text="結合する動画ファイル（上から順に結合）",
-                     font=ctk.CTkFont(weight="bold")).pack(pady=(12, 4), padx=12, anchor="w")
+        body = ttk.Frame(self, style="App.TFrame", padding=(0, 16, 0, 6))
+        body.pack(fill="both", expand=True)
 
-        # ── ファイルリスト ──
-        list_frame = ctk.CTkFrame(self)
-        list_frame.pack(fill="x", padx=12, pady=(0, 6))
-
-        lb_wrap = tk.Frame(list_frame, bg="#3b3b3b", bd=1, relief="flat")
-        lb_wrap.grid(row=0, column=0, padx=(8, 4), pady=8, sticky="nsew")
-        self._listbox = tk.Listbox(
-            lb_wrap, height=8, bg="#2b2b2b", fg="white",
-            selectbackground="#1f6aa5", activestyle="none",
-            bd=0, highlightthickness=0, font=("Yu Gothic UI", 10),
-        )
-        sb = tk.Scrollbar(lb_wrap, orient=tk.VERTICAL, command=self._listbox.yview)
+        frame = self._app._card(body, "結合する動画")
+        ttk.Label(frame, text="上から順につなぎます", style="Dim.TLabel").pack(anchor="w", pady=(0, 4))
+        wrap = ttk.Frame(frame, style="Card.TFrame")
+        wrap.pack(fill="x")
+        self._listbox = tk.Listbox(wrap, width=64, height=8, selectmode="extended", activestyle="none",
+                                   exportselection=False, **listbox_style(self))
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self._listbox.yview)
         self._listbox.configure(yscrollcommand=sb.set)
-        self._listbox.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        self._listbox.pack(side="left", fill="x", expand=True)
 
-        btn_col = ctk.CTkFrame(list_frame, fg_color="transparent")
-        btn_col.grid(row=0, column=1, padx=(0, 8), pady=8, sticky="n")
-        ctk.CTkButton(btn_col, text="追加", width=60, command=self._add).pack(pady=2)
-        ctk.CTkButton(btn_col, text="削除", width=60, command=self._remove).pack(pady=2)
-        ctk.CTkButton(btn_col, text="↑",   width=60, command=self._move_up).pack(pady=2)
-        ctk.CTkButton(btn_col, text="↓",   width=60, command=self._move_down).pack(pady=2)
+        btns = ttk.Frame(frame, style="Card.TFrame")
+        btns.pack(fill="x", pady=(6, 0))
+        for text, command in [("追加...", self._add), ("↑", lambda: self._move(-1)),
+                              ("↓", lambda: self._move(1)), ("外す", self._remove)]:
+            ttk.Button(btns, text=text, style="Ghost.TButton", command=command,
+                       width=3 if len(text) == 1 else 0).pack(side="left", padx=(0, 4))
 
-        list_frame.columnconfigure(0, weight=1)
-
-        # ── 出力ファイル ──
-        out_frame = ctk.CTkFrame(self)
-        out_frame.pack(fill="x", padx=12, pady=(0, 6))
-        ctk.CTkLabel(out_frame, text="出力ファイル").grid(row=0, column=0, sticky="w", padx=8, pady=4)
-        self._out_var = ctk.StringVar()
-        ctk.CTkEntry(out_frame, textvariable=self._out_var, width=350).grid(row=0, column=1, padx=4)
-        ctk.CTkButton(out_frame, text="参照", width=60, command=self._browse_out).grid(row=0, column=2, padx=4)
-
-        # ── ステータス + 実行 ──
-        self._status_var = ctk.StringVar(value="")
-        ctk.CTkLabel(self, textvariable=self._status_var,
-                     text_color="#aaaaaa").pack(pady=(4, 0))
-        self._btn = ctk.CTkButton(
-            self, text="結合実行", width=180, height=38,
-            font=ctk.CTkFont(size=13, weight="bold"),
-            command=self._run_concat,
-        )
-        self._btn.pack(pady=(4, 14))
+        out = self._app._card(body, "保存")
+        self._out_var = tk.StringVar()
+        self._app._file_row(out, "保存先", self._out_var, self._browse_out)
+        self._btn = ttk.Button(out, text="結合する", style="Accent.TButton", command=self._run_concat)
+        self._btn.pack(fill="x", pady=(4, 0))
+        self._status_var = tk.StringVar(value="形式が揃っていればすぐ終わります。違う時は変換しながらつなぎます。")
+        ttk.Label(out, textvariable=self._status_var, style="Dim.TLabel",
+                  wraplength=460, justify="left").pack(anchor="w", pady=(10, 0))
 
     # ── リスト操作 ──────────────────────────
+    def _refresh(self, select=()) -> None:
+        self._listbox.delete(0, "end")
+        for p in self._files:
+            self._listbox.insert("end", f" {Path(p).name}")
+        for i in select:
+            self._listbox.selection_set(i)
+
     def _add(self) -> None:
-        paths = filedialog.askopenfilenames(
-            title="結合する動画を選択（複数可）",
-            filetypes=[("動画ファイル", "*.mp4 *.mkv *.avi"), ("すべて", "*.*")],
-        )
-        for p in paths:
-            if p not in self._files:
-                self._files.append(p)
-                self._listbox.insert(tk.END, Path(p).name)
+        self._add_files(filedialog.askopenfilenames(
+            parent=self, title="結合する動画を選択（複数選べます）",
+            filetypes=[("動画", "*.mp4 *.mkv *.avi"), ("すべて", "*.*")]))
+
+    def _add_files(self, paths) -> None:
+        self._files += [p for p in paths if p not in self._files]
+        self._refresh()
         if self._files and not self._out_var.get():
             self._out_var.set(str(Path(self._files[0]).parent / "combined.mp4"))
 
     def _remove(self) -> None:
         for i in reversed(self._listbox.curselection()):
-            self._listbox.delete(i)
-            self._files.pop(i)
+            del self._files[i]
+        self._refresh()
 
-    def _move_up(self) -> None:
-        sel = self._listbox.curselection()
-        if not sel or sel[0] == 0:
+    def _move(self, step: int) -> None:
+        sel = list(self._listbox.curselection())
+        f = self._files
+        if not sel or not (0 <= sel[0] + step and sel[-1] + step < len(f)):
             return
-        i = sel[0]
-        self._files[i - 1], self._files[i] = self._files[i], self._files[i - 1]
-        prev, cur = self._listbox.get(i - 1), self._listbox.get(i)
-        self._listbox.delete(i - 1, i)
-        self._listbox.insert(i - 1, cur)
-        self._listbox.insert(i, prev)
-        self._listbox.selection_set(i - 1)
-
-    def _move_down(self) -> None:
-        sel = self._listbox.curselection()
-        if not sel or sel[0] >= len(self._files) - 1:
-            return
-        i = sel[0]
-        self._files[i], self._files[i + 1] = self._files[i + 1], self._files[i]
-        cur, nxt = self._listbox.get(i), self._listbox.get(i + 1)
-        self._listbox.delete(i, i + 1)
-        self._listbox.insert(i, nxt)
-        self._listbox.insert(i + 1, cur)
-        self._listbox.selection_set(i + 1)
+        for i in (sel if step < 0 else reversed(sel)):
+            f[i], f[i + step] = f[i + step], f[i]
+        self._refresh([i + step for i in sel])
 
     def _browse_out(self) -> None:
         init_dir = str(Path(self._files[0]).parent) if self._files else ""
         p = filedialog.asksaveasfilename(
-            title="出力ファイル名",
+            parent=self, title="結合した動画の保存先",
             defaultextension=".mp4",
             filetypes=[("MP4", "*.mp4"), ("すべて", "*.*")],
-            initialdir=init_dir,
+            initialdir=init_dir, initialfile="combined.mp4",
+            confirmoverwrite=False,     # 結合する時にまとめて確かめる
         )
         if p:
             self._out_var.set(p)
@@ -208,31 +180,40 @@ class ConcatWindow(ctk.CTkToplevel):
     # ── 結合実行 ─────────────────────────────
     def _run_concat(self) -> None:
         if len(self._files) < 2:
-            self._status_var.set("2本以上選択してください")
+            self._status_var.set("動画を 2 本以上入れてください")
             return
         out = self._out_var.get().strip()
         if not out:
-            self._status_var.set("出力ファイルを指定してください")
+            self._status_var.set("保存先を指定してください")
             return
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             self._status_var.set("ffmpeg が見つかりません")
             return
 
+        # ffmpeg は出力先を先に空にするので、元の動画と同じだと元が消える
+        if Path(out).resolve() in {Path(p).resolve() for p in self._files}:
+            self._status_var.set("保存先が元の動画と同じです。別の名前にしてください")
+            return
+        if Path(out).exists() and not messagebox.askyesno(
+                "上書きの確認", f"{Path(out).name} はすでにあります。上書きしますか？", parent=self):
+            return
+
         self._btn.configure(state="disabled")
-        self._status_var.set("結合中...")
+        self._status_var.set("結合しています...")
         files = list(self._files)
 
         def _status(text: str) -> None:
-            self.after(0, lambda: self._status_var.set(text))
+            self._app._post(self._set_status, text)
 
         def _worker():
             list_path = None
+            done = ""
             try:
                 infos = [probe(ffmpeg, p) for p in files]
                 if all(infos) and not can_stream_copy(infos):
                     # 形式が揃っていないものを無変換でつなぐと、途中から映像や音が壊れる
-                    _status("形式の違う動画があるため、変換しながら結合中...（時間がかかります）")
+                    _status("形式の違う動画があるので、変換しながら結合しています...（時間がかかります）")
                     cmd = reencode_cmd(ffmpeg, files, infos, out)
                 else:
                     fd, list_path = tempfile.mkstemp(suffix=".txt")
@@ -249,19 +230,29 @@ class ConcatWindow(ctk.CTkToplevel):
                     timeout=3600,
                 )
                 if result.returncode == 0:
-                    _status(f"完了: {Path(out).name}")
+                    done = f"保存しました: {Path(out).name}"
                 else:
                     lines = result.stderr.splitlines()
                     msg = next((l.strip() for l in reversed(lines) if l.strip()), "不明なエラー")
-                    _status(f"エラー: {msg}")
+                    done = f"結合できませんでした: {msg}"
             except Exception as e:
-                _status(f"エラー: {e}")
+                done = f"結合できませんでした: {e}"
             finally:
                 if list_path:
                     try:
                         os.unlink(list_path)
                     except OSError:
                         pass
-                self.after(0, lambda: self._btn.configure(state="normal"))
+                self._app._post(self._on_done, done)
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _set_status(self, text: str) -> None:
+        if self.winfo_exists():     # 処理中に閉じられていることがある
+            self._status_var.set(text)
+
+    def _on_done(self, text: str) -> None:
+        self._app._log_msg(text)
+        if self.winfo_exists():
+            self._status_var.set(text)
+            self._btn.configure(state="normal")

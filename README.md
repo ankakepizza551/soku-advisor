@@ -44,6 +44,7 @@
 soku_advisor/
 ├── SokuAdvisor.exe        # スタンドアロン実行ファイル（Python 不要）
 ├── soku_advisor_app.py    # GUI アプリ本体（Tkinter）
+├── theme.py               # 画面の色・フォント・スタイル
 ├── replay_tab.py          # 「リプレイから作る」タブ
 ├── replay/                # リプレイの動画化（ゲーム操作・録画・録音・切り抜き・結合）
 ├── analyzer.py            # 解析ロジック（動画・rep・ライブ JSON）
@@ -210,7 +211,6 @@ Pillow
 pywin32
 PyAudioWPatch
 tkinterdnd2
-customtkinter
 ```
 リプレイの録画と共有用のクリップには ffmpeg（PATH か、exe と同じフォルダかその中の `ffmpeg` フォルダ）も必要です。`make_release.ps1` は gyan.dev の essentials ビルドを一度だけ `ffmpeg_bundle/` にダウンロードし（公開 SHA256 で照合）、zip の `ffmpeg/` フォルダに GPL のライセンス文・ソースの入手先と一緒に入れます（`-NoFfmpeg` で入れない）。
 
@@ -247,7 +247,7 @@ python analyzer.py --help    # CLI ヘルプ
 
 [MIT License](LICENSE)
 
-同梱している Chart.js（`chart.umd.min.js`）は MIT License、exe に含まれる OpenCV は Apache License 2.0、NumPy は BSD 3-Clause License、Pillow は MIT-CMU License、pywin32 は PSF License、PyAudioWPatch は Apache License 2.0、CustomTkinter は MIT License、darkdetect は BSD 3-Clause License、tkinterdnd2 は MIT License です。配布 zip の `ffmpeg/ffmpeg.exe` は別のソフトウェアで、GPL v3 です（ライセンス文とソースの入手先を同じフォルダに同梱）。
+同梱している Chart.js（`chart.umd.min.js`）は MIT License、exe に含まれる OpenCV は Apache License 2.0、NumPy は BSD 3-Clause License、Pillow は MIT-CMU License、pywin32 は PSF License、PyAudioWPatch は Apache License 2.0、tkinterdnd2 は MIT License です。配布 zip の `ffmpeg/ffmpeg.exe` は別のソフトウェアで、GPL v3 です（ライセンス文とソースの入手先を同じフォルダに同梱）。
 
 ---
 
@@ -255,6 +255,7 @@ python analyzer.py --help    # CLI ヘルプ
 
 | バージョン | 内容 |
 |---|---|
+| v2.0.1 | 動画の結合で元の動画が壊れることがある不具合を修正・上書き前の確認・切り抜き／結合の画面を作り直し |
 | v2.0 | リプレイの動画化（「非想天則リプレイ録画」を統合）・録画からレポートまで自動・P1/P2 の自動判定・切り抜き／結合 |
 | v1.13 | 共有で試合全体の動画も作れる（1試合1本・30fps・10MB 以内） |
 | v1.12.1 | 動画だけで解析した時にも共有用のクリップを作る |

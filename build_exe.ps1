@@ -36,7 +36,6 @@ if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
     --name "SokuAdvisor" `
     --add-data "analyzer.py;." `
     --add-data "soku_live_reader.py;." `
-    --collect-all customtkinter `
     --collect-all tkinterdnd2 `
     --collect-all pyaudiowpatch `
     --hidden-import win32com.shell.shell `
