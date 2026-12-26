@@ -37,7 +37,7 @@ class AnalyzeError(Exception):
 
 
 MATCHUP_RE = re.compile(
-    r"(\d{4})_(.+)\(([^)]+)\)\s*vs\s*(.+)\(([^)]+)\)",
+    r"(?:\d{8}_)?(\d{4})_(.+)\(([^)]+)\)\s*vs\s*(.+)\(([^)]+)\)",
     re.IGNORECASE,
 )
 
@@ -1458,10 +1458,12 @@ def collect_files(folder: Path, files: list[Path]) -> list[Path]:
 def history_key(path: Path, meta: Optional[dict] = None) -> str:
     """履歴の中で同じ対戦かどうかを見分けるキー。
 
-    ライブ記録は記録した日時を使う（ファイルを動かしたりコピーしたりしても変わらない）。
+    リプレイから録った記録は .rep の識別番号を使う（録り直しても同じ対戦と分かる）。
+    ほかのライブ記録は記録した日時を使う（ファイルを動かしたりコピーしたりしても変わらない）。
     日時の入っていない古い記録と動画は、ファイルの場所。
     """
-    return (meta or {}).get("recorded_at") or str(path.resolve())
+    meta = meta or {}
+    return meta.get("replay_id") or meta.get("recorded_at") or str(path.resolve())
 
 
 # ────────────────────────────────────────────

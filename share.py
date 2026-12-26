@@ -228,9 +228,9 @@ def draw_hp_graph(d: ShareData, clips: list[ClipEvent], out: Path) -> bool:
 # ────────────────────────────────────────────
 
 def find_ffmpeg() -> Optional[str]:
-    """PATH、アプリと同じフォルダ、その中の ffmpeg フォルダの順に探す"""
+    """アプリと同じフォルダ、その中の ffmpeg フォルダ（開発時は ffmpeg_bundle も）、PATH の順に探す"""
     base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-    for p in (base / "ffmpeg.exe", base / "ffmpeg" / "ffmpeg.exe"):
+    for p in (base / "ffmpeg.exe", base / "ffmpeg" / "ffmpeg.exe", base / "ffmpeg_bundle" / "ffmpeg.exe"):
         if p.exists():
             return str(p)
     return shutil.which("ffmpeg")

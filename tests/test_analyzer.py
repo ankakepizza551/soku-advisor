@@ -912,6 +912,17 @@ class AnalyzeTests(unittest.TestCase):
             path.write_text(json.dumps(raw), encoding="utf-8")
         return a, b
 
+    def test_rerecorded_replay_is_not_counted_twice(self):
+        a, _ = self._two_files()
+        out = self.tmp / "again.html"
+        for stamp in ("2026-10-01T10:00:00", "2026-10-02T10:00:00"):
+            raw = json.loads(a.read_text(encoding="utf-8"))
+            raw["meta"].update(recorded_at=stamp, replay_id="rep:abc")
+            a.write_text(json.dumps(raw), encoding="utf-8")
+            an.analyze(None, None, out, a, player_name="tester", use_history=True)
+        self.assertEqual(len(ph.load_match_records("tester")), 1)
+        self.assertEqual(ph.get_session_count("tester"), 1)
+
     def _fake_video_hp(self, frames):
         """その試合を頭から写した動画の HP（動画の時刻は 0 から）"""
         t0 = frames[0]["t"]

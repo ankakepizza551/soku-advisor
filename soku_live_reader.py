@@ -511,6 +511,7 @@ class LiveRecorder:
         self.match_id = 0
         # 試合ごとの {"match", "p1_char", "p2_char", "p1_deck", "p2_deck"}
         self.match_chars: list[dict] = []
+        self.extra_meta: dict = {}      # 保存する時に meta へ足すもの（録画機能がリプレイの識別番号を入れる）
 
     def _read_char(self, addr: int) -> Optional[str]:
         """選択キャラ番号を char_data.json のIDにして返す。範囲外・読めない時は None。"""
@@ -632,6 +633,7 @@ class LiveRecorder:
             "duration_sec": self.frames[-1]["t"] if self.frames else 0.0,
             "fps": 60,
             "matches": self.match_chars,
+            **self.extra_meta,
         }
         output = {"meta": meta, "frames": self.frames}
         self.output_path.write_text(

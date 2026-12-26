@@ -1,7 +1,8 @@
-# 🎮 Soku Advisor — 東方非想天則 リプレイ解析ツール
+# 🎮 Soku Advisor — 東方非想天則 リプレイ動画化＋対戦解析ツール
 
-東方非想天則（th123）の対戦動画・リプレイファイル・リアルタイム入力記録を解析し、
-プレイヤー向けのアドバイスを HTML レポートとして出力するツールです。
+東方非想天則（th123）のリプレイ（.rep）を自動で再生して動画（MP4）にし、
+そのまま解析してプレイヤー向けのアドバイスを HTML レポートにするツールです。
+動画にするだけ、手持ちの対戦動画・ライブ記録を解析するだけの使い方もできます。
 
 **ダウンロード:** [Releases](https://github.com/ankakepizza551/soku-advisor/releases) から `SokuAdvisor_vX.Y.zip` を取得し、展開して `SokuAdvisor.exe` を起動します。使い方は同梱の `readme.txt` にもあります。
 
@@ -11,6 +12,9 @@
 
 | 機能 | 説明 |
 |---|---|
+| **リプレイの動画化** | `.rep` をまとめて選ぶと、天則を自動で起動・再生して 1 本ずつ MP4 に録画。ライブ記録も同時に保存 |
+| **録画からレポートまで自動** | 録画が終わると続けてレポートを作成。1 試合ずつか、まとめて 1 つかを選べる。自分の側（P1/P2）は名前から自動で判定 |
+| **動画の切り抜き・結合** | 録画した動画の一部を切り出す、複数の動画を 1 本にする |
 | HP 推移グラフ | 動画またはライブ記録から両プレイヤーの HP 変化をグラフ化 |
 | ラウンド自動検出 | HP の上昇・下降パターンからラウンド境界を自動検出 |
 | 入力分析 | ボタン使用率・移動方向・コマンド入力回数を可視化 |
@@ -40,6 +44,8 @@
 soku_advisor/
 ├── SokuAdvisor.exe        # スタンドアロン実行ファイル（Python 不要）
 ├── soku_advisor_app.py    # GUI アプリ本体（Tkinter）
+├── replay_tab.py          # 「リプレイから作る」タブ
+├── replay/                # リプレイの動画化（ゲーム操作・録画・録音・切り抜き・結合）
 ├── analyzer.py            # 解析ロジック（動画・rep・ライブ JSON）
 ├── char_advisor.py        # キャラ別アドバイス生成
 ├── coaching.py            # 改善課題・練習メニュー・前回の課題の振り返り
@@ -61,13 +67,22 @@ soku_advisor/
 
 `SokuAdvisor.exe` をダブルクリックして起動します。Python は不要です。
 
-**基本的な流れ:**
+**リプレイから作る（いちばん簡単）:**
+
+1. 天則を閉じておき、SokuAdvisor を起動
+2. 「リプレイから作る」タブで th123.exe・保存先・自分の名前を入れる
+3. `.rep` をドラッグ&ドロップ
+4. **[録画してレポート作成]** をクリック → 天則が自動で起動し、動画・ライブ記録・レポートができる
+
+再生が始まるまでの数秒はキーボードとマウスに触らず、録画中は天則を最小化しないでください。
+
+**対戦中に記録して解析する:**
 
 1. 天則を起動しておく
 2. SokuAdvisor を起動 → 「ゲーム接続済み」になるのを確認
-3. 対戦前に **[記録開始]** をクリック
+3. 「対戦を記録」タブで、対戦前に **[記録開始]** をクリック
 4. 対戦終了後に **[記録停止]** をクリック → `recording_xxx.json` が保存される
-5. 動画ファイル（.mp4）と記録 JSON を選択
+5. 「ファイルを解析」タブで動画ファイル（.mp4）を選択（記録 JSON は入力済み）
 6. **P1/P2 キャラ**（任意）— ファイル名から自動推定できない場合に指定
 7. **AI自然文コーチング**（任意）— `SOKU_AI_API_KEY` 設定時のみ有効
 8. **[レポート生成]** をクリック → ブラウザで HTML が開く
@@ -146,7 +161,7 @@ python analyzer.py match.mp4 --live recording.json --viewpoint 2 --p2-char aya -
 
 ### 動作環境
 - Windows 10/11 x64
-- 天則（th123）が起動している必要があります（ライブ記録時）
+- 対戦を記録する時は天則（th123）を起動しておきます。リプレイの録画では自動で起動します
 
 ### 管理者権限について
 天則を **管理者として実行** している場合、SokuAdvisor も同じく管理者権限が必要です。
@@ -192,8 +207,12 @@ GUI 上部には「本ツール: 通常権限 / 管理者権限」も表示さ�
 opencv-python
 numpy
 Pillow
+pywin32
+PyAudioWPatch
+tkinterdnd2
+customtkinter
 ```
-共有用のクリップを作るには ffmpeg（PATH か、exe と同じフォルダかその中の `ffmpeg` フォルダ）も必要です。`make_release.ps1` は gyan.dev の essentials ビルドを一度だけ `ffmpeg_bundle/` にダウンロードし（公開 SHA256 で照合）、zip の `ffmpeg/` フォルダに GPL のライセンス文・ソースの入手先と一緒に入れます（`-NoFfmpeg` で入れない）。
+リプレイの録画と共有用のクリップには ffmpeg（PATH か、exe と同じフォルダかその中の `ffmpeg` フォルダ）も必要です。`make_release.ps1` は gyan.dev の essentials ビルドを一度だけ `ffmpeg_bundle/` にダウンロードし（公開 SHA256 で照合）、zip の `ffmpeg/` フォルダに GPL のライセンス文・ソースの入手先と一緒に入れます（`-NoFfmpeg` で入れない）。
 
 ### exe のビルド
 ```powershell
@@ -228,7 +247,7 @@ python analyzer.py --help    # CLI ヘルプ
 
 [MIT License](LICENSE)
 
-同梱している Chart.js（`chart.umd.min.js`）は MIT License、exe に含まれる OpenCV は Apache License 2.0、NumPy は BSD 3-Clause License、Pillow は MIT-CMU License です。配布 zip の `ffmpeg/ffmpeg.exe` は別のソフトウェアで、GPL v3 です（ライセンス文とソースの入手先を同じフォルダに同梱）。
+同梱している Chart.js（`chart.umd.min.js`）は MIT License、exe に含まれる OpenCV は Apache License 2.0、NumPy は BSD 3-Clause License、Pillow は MIT-CMU License、pywin32 は PSF License、PyAudioWPatch は Apache License 2.0、CustomTkinter は MIT License、darkdetect は BSD 3-Clause License、tkinterdnd2 は MIT License です。配布 zip の `ffmpeg/ffmpeg.exe` は別のソフトウェアで、GPL v3 です（ライセンス文とソースの入手先を同じフォルダに同梱）。
 
 ---
 
@@ -236,6 +255,7 @@ python analyzer.py --help    # CLI ヘルプ
 
 | バージョン | 内容 |
 |---|---|
+| v2.0 | リプレイの動画化（「非想天則リプレイ録画」を統合）・録画からレポートまで自動・P1/P2 の自動判定・切り抜き／結合 |
 | v1.13 | 共有で試合全体の動画も作れる（1試合1本・30fps・10MB 以内） |
 | v1.12.1 | 動画だけで解析した時にも共有用のクリップを作る |
 | v1.12 | Discordに共有（投稿文・HPグラフ・被弾クリップをフォルダにまとめる） |

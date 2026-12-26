@@ -4,7 +4,7 @@
 #
 # Output: release\SokuAdvisor_v1.5.zip
 #   SokuAdvisor.exe + readme.txt
-#   ffmpeg\ffmpeg.exe + its GPL license, README and source location (for share clips; leave out with -NoFfmpeg)
+#   ffmpeg\ffmpeg.exe + its GPL license, README and source location (for recording and share clips; leave out with -NoFfmpeg)
 
 param(
     [Parameter(Mandatory = $true)][string]$Version,

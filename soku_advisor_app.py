@@ -1,11 +1,12 @@
 """
 soku_advisor_app.py — Soku Advisor GUI アプリケーション
 
-天則プロセスへの接続・ライブ入力記録・HTML レポート生成を
+リプレイの動画化・ライブ入力記録・HTML レポート生成を
 ひとつのウィンドウで操作できます。
 
 依存: tkinter (標準), ctypes (標準), cv2 (opencv-python), numpy, Pillow（共有用の HP グラフ）
-共有用のクリップには ffmpeg（PATH か、アプリと同じフォルダ）を使う
+リプレイの動画化には pywin32, pyaudiowpatch, tkinterdnd2, customtkinter も使う
+録画と共有用のクリップには ffmpeg（PATH か、アプリと同じフォルダ）を使う
 """
 
 import ctypes
@@ -60,12 +61,13 @@ from soku_live_reader import (
     LiveRecorder,
     is_current_process_admin, restart_current_process_as_admin,
 )
-from analyzer import analyze, AnalyzeError
+from analyzer import analyze, collect_files, AnalyzeError
 
 # 動画・ライブ記録の欄に複数のファイルを入れる時の区切り（| はファイル名に使えない文字）
 PATH_SEP = " | "
 from char_advisor import char_id_choices, parse_char_choice
 from ai_advisor import ai_available
+from replay_tab import ReplayTab
 
 # ──────────────────────────────────────────────
 # テーマ
@@ -170,6 +172,15 @@ def _configure_style(root: tk.Tk) -> None:
                     padding=(10, 6), font=_font(root, "small"))
     style.map("Ghost.TButton", background=[("active", SURFACE_ALT)])
 
+    style.configure("Tab.TButton", background=BG, foreground=TEXT_DIM,
+                    bordercolor=BORDER, lightcolor=BG, darkcolor=BG,
+                    padding=(6, 9), font=_font(root, "body"))
+    style.map("Tab.TButton", background=[("active", SURFACE_ALT)])
+    style.configure("TabOn.TButton", background=SURFACE_ALT, foreground=ACCENT,
+                    bordercolor=ACCENT_DIM, lightcolor=SURFACE_ALT, darkcolor=SURFACE_ALT,
+                    padding=(6, 9), font=_font(root, "btn"))
+    style.map("TabOn.TButton", background=[("active", SURFACE_ALT)])
+
     style.configure("Browse.TButton", background=SURFACE_ALT, foreground=ACCENT,
                     bordercolor=ACCENT_DIM, lightcolor=ACCENT_DIM, darkcolor=ACCENT_DIM,
                     padding=(16, 8), font=_font(root, "small"), width=9)
@@ -215,7 +226,7 @@ def _configure_style(root: tk.Tk) -> None:
 class SokuAdvisorApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Soku Advisor")
+        self.title("Soku Advisor — リプレイ動画化＋対戦解析")
         self.geometry(f"{BASE_WIDTH}x{BASE_HEIGHT}")
         self.minsize(*BASE_MINSIZE)
         self.configure(bg=BG)
@@ -229,6 +240,7 @@ class SokuAdvisorApp(tk.Tk):
         self._record_thread: threading.Thread | None = None
         self._recording = threading.Event()
         self._elapsed_sec = 0
+        self._sharing = False       # 共有用のファイルを作っている間
         self._proc = None
         self._game_connected = False
         self._connection_status = "not_running"
@@ -257,6 +269,11 @@ class SokuAdvisorApp(tk.Tk):
         self.after(30, self._drain_ui_queue)
 
     def _on_close(self) -> None:
+        if self._replay.busy:
+            # そのまま閉じると ffmpeg とゲームが残るので、後始末が済んでから閉じる
+            if messagebox.askyesno("終了の確認", "録画中です。録画を止めて終了しますか？"):
+                self._replay.stop_then(self.destroy)
+            return
         # 記録中に閉じても、そこまでの記録は保存する
         if self._recording.is_set():
             self._stop_record(ask_rename=False)
@@ -341,7 +358,7 @@ class SokuAdvisorApp(tk.Tk):
         title_block = ttk.Frame(header, style="Header.TFrame")
         title_block.pack(side="left", fill="x", expand=True)
         ttk.Label(title_block, text="Soku Advisor", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(title_block, text="東方非想天則 — 対戦解析ツール", style="Subtitle.TLabel").pack(
+        ttk.Label(title_block, text="東方非想天則 — リプレイ動画化＋対戦解析ツール", style="Subtitle.TLabel").pack(
             anchor="w", pady=(2, 0))
 
         # ── 接続ステータス
@@ -365,9 +382,45 @@ class SokuAdvisorApp(tk.Tk):
         self._admin_btn.pack_forget()
         self._update_admin_label()
 
-        self._build_record_section(root)
-        self._build_report_section(root)
+        # ── タブ（どのタブでもログは下に出す）
+        bar = ttk.Frame(root, style="App.TFrame")
+        bar.pack(fill="x", padx=20, pady=(0, 10))
+        body = ttk.Frame(root, style="App.TFrame")
+        body.pack(fill="x")
+        self._tabs: dict[str, tuple[ttk.Button, ttk.Frame]] = {}
+        for i, (key, text) in enumerate([
+            ("replay", "リプレイから作る"), ("record", "対戦を記録"), ("report", "ファイルを解析"),
+        ]):
+            btn = ttk.Button(bar, text=text, command=lambda k=key: self._show_tab(k))
+            btn.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 6, 0))
+            bar.columnconfigure(i, weight=1, uniform="tab")
+            self._tabs[key] = (btn, ttk.Frame(body, style="App.TFrame"))
+
         self._build_log_section(root)
+        self._build_record_section(self._tabs["record"][1])
+        self._build_report_section(self._tabs["report"][1])
+        self._replay = ReplayTab(
+            self, self._tabs["replay"][1], can_start=self._replay_blocked,
+            listbox_style=dict(
+                bg=INPUT_BG, fg=TEXT, selectbackground=ACCENT_DIM, selectforeground=TEXT,
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER,
+                highlightcolor=BORDER, font=_font(self, "small")))
+        self._show_tab("replay")
+
+    def _show_tab(self, key: str) -> None:
+        for k, (btn, page) in self._tabs.items():
+            btn.config(style="TabOn.TButton" if k == key else "Tab.TButton")
+            if k == key:
+                page.pack(fill="x")
+            else:
+                page.pack_forget()
+        self._canvas.yview_moveto(0)
+
+    def _replay_blocked(self) -> str | None:
+        """リプレイの録画を始められない理由（始めてよければ None）"""
+        if self._recording.is_set():
+            return "「対戦を記録」で記録中です。先に記録を止めてください。"
+        return None
 
     def _build_record_section(self, root):
         frame = self._card(root, "ライブ記録")
@@ -518,6 +571,9 @@ class SokuAdvisorApp(tk.Tk):
         if is_current_process_admin():
             messagebox.showinfo("再起動不要", "すでに管理者権限で起動しています。")
             return
+        if self._replay.busy:
+            messagebox.showinfo("録画中", "リプレイの録画が終わってから再起動してください。")
+            return
         if not restart_current_process_as_admin():
             messagebox.showerror(
                 "再起動失敗",
@@ -602,6 +658,9 @@ class SokuAdvisorApp(tk.Tk):
             self._start_record()
 
     def _start_record(self):
+        if self._replay.busy:
+            messagebox.showinfo("録画中", "リプレイの録画中です。終わってから記録を始めてください。")
+            return
         if self._need_admin:
             messagebox.showwarning(
                 "管理者権限が必要",
@@ -691,6 +750,7 @@ class SokuAdvisorApp(tk.Tk):
             saved_path = self._recorder.output_path
             # 記録したJSONをレポート欄に自動セット
             self._json_var.set(str(saved_path))
+            self._log_msg("この記録は「ファイルを解析」タブに入れてあります")
             # リネームダイアログ
             if ask_rename:
                 self._ask_rename(saved_path)
@@ -853,6 +913,55 @@ class SokuAdvisorApp(tk.Tk):
 
         threading.Thread(target=run, daemon=True).start()
 
+    def run_report_jobs(self, jobs, on_report, on_done) -> None:
+        """録画タブから、レポートを順に作る。手動のレポート作成と重なる時は、そちらが終わるまで待つ。
+
+        1件できるごとに on_report(場所, 共有用データ)、全部終わると on_done(成功数, 失敗数) を呼ぶ。
+        """
+        if str(self._report_btn.cget("state")) == "disabled":
+            self.after(500, self.run_report_jobs, jobs, on_report, on_done)
+            return
+        self._report_btn.config(state="disabled")
+        self._progress.start(12)
+        name = self._player_name_var.get().strip() or None
+        opts = dict(
+            use_ai=self._use_ai_var.get(), player_name=name,
+            use_history=self._use_history_var.get() and bool(name),
+            hide_opp_name=self._hide_opp_var.get(), collect=self._collect_var.get(),
+        )
+
+        def finish(ok: int, failed: int) -> None:
+            self._progress.stop()
+            self._report_btn.config(state="normal")
+            self._update_history_label()
+            on_done(ok, failed)
+
+        def run():
+            ok = 0
+            _redirect_print(lambda m: self._post(self._log_msg, m))
+            try:
+                for job in jobs:
+                    box: dict = {}
+                    lives = [i.live for i in job.items if i.live]
+                    reps = [i.rep for i in job.items]
+                    try:
+                        done = analyze([i.video for i in job.items], reps[0] if len(reps) == 1 else None,
+                                       job.out, lives, viewpoint=job.side, share=box, **opts)
+                        if opts["collect"] and len(reps) > 1:
+                            collect_files(done.parent, reps)
+                    except Exception as e:      # 1件失敗しても残りは作る
+                        import traceback
+                        detail = str(e) if isinstance(e, AnalyzeError) else traceback.format_exc()[-400:]
+                        self._post(self._log_msg, f"レポートを作れませんでした（{job.out.name}）: {detail}")
+                        continue
+                    ok += 1
+                    self._post(on_report, done, box.get("data"))
+            finally:
+                _restore_print()
+                self._post(finish, ok, len(jobs) - ok)
+
+        threading.Thread(target=run, daemon=True).start()
+
     def _on_report_done(self, out: Path, share_data=None):
         self._progress.stop()
         self._report_btn.config(state="normal")
@@ -866,11 +975,20 @@ class SokuAdvisorApp(tk.Tk):
 
     # ── 共有 ─────────────────────────────────────
 
+    def share_report(self, data, out: Path) -> None:
+        """録画タブで選んだレポートを共有する"""
+        if self._sharing:
+            messagebox.showinfo("作成中", "共有用のファイルを作っています。終わってからもう一度押してください。")
+            return
+        self._last_share = (data, out)
+        self._make_share()
+
     def _make_share(self):
         if not self._last_share:
             return
         data, out = self._last_share
         full_video = self._full_video_var.get()
+        self._sharing = True
         self._share_btn.config(state="disabled")
         self._progress.start(12)
         self._log_msg("共有用のファイルを作成中...")
@@ -888,6 +1006,7 @@ class SokuAdvisorApp(tk.Tk):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_share_done(self, result):
+        self._sharing = False
         self._progress.stop()
         self._share_btn.config(state="normal")
         # 投稿文はクリップボードへ。Discord の入力欄で Ctrl+V すれば貼れる
@@ -909,6 +1028,7 @@ class SokuAdvisorApp(tk.Tk):
         )
 
     def _on_share_error(self, msg: str):
+        self._sharing = False
         self._progress.stop()
         self._share_btn.config(state="normal")
         short = msg[-400:]

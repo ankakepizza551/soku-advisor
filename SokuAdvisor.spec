@@ -1,12 +1,23 @@
 # -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_all
+
+datas = [('analyzer.py', '.'), ('soku_live_reader.py', '.'), ('char_advisor.py', '.'), ('ai_advisor.py', '.'), ('coaching.py', '.'), ('share.py', '.'), ('char_data.json', '.'), ('card_data.json', '.'), ('chart.umd.min.js', '.'), ('soku_advisor.ico', '.')]
+binaries = []
+hiddenimports = ['win32com.shell.shell', 'win32com.shell.shellcon', 'win32event', 'cv2', 'numpy', 'tkinter', 'player_history', 'share', 'PIL']
+tmp_ret = collect_all('customtkinter')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('tkinterdnd2')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('pyaudiowpatch')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
     ['soku_advisor_app.py'],
     pathex=[],
-    binaries=[],
-    datas=[('analyzer.py', '.'), ('soku_live_reader.py', '.'), ('char_advisor.py', '.'), ('ai_advisor.py', '.'), ('coaching.py', '.'), ('share.py', '.'), ('char_data.json', '.'), ('card_data.json', '.'), ('chart.umd.min.js', '.'), ('soku_advisor.ico', '.')],
-    hiddenimports=['cv2', 'numpy', 'tkinter', 'player_history', 'share', 'PIL'],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
